@@ -1,6 +1,6 @@
 {
   "name": "opencode-skills-manager",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "description": "OpenCode V2 Desktop plugin that adds a Settings page to view every skill's purpose and manage it as enabled, hidden (autoinvoke=false), or disabled.",
   "license": "MIT",

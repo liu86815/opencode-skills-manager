@@ -10,8 +10,8 @@
 - 搜索技能名称 / 作用，按「全部 / 启用 / 仅隐藏 / 停用」筛选
 - 每个技能右侧提供三态选择：
   - **启用**：模型可发现并调用
-  - **仅隐藏**：设置 `autoinvoke = false`，不进入模型可用列表，但仍可按 ID 显式加载
-  - **停用**：写入 `permissions` 的 `skill` deny 规则，隐藏并拒绝加载
+  - **仅隐藏**：设置 `autoinvoke = false`，不进入模型可用列表；仍保留在技能注册表中，可在输入框用 `@` 或按 ID 显式加载
+  - **停用**：写入 `permissions` 的 `skill` deny 规则并从技能注册表移除，隐藏、拒绝加载，也不会出现在 `@` 技能列表里
 - 不修改任何 `SKILL.md`
 - 状态持久化保存，重启后保持
 
@@ -59,12 +59,12 @@
     { "action": "skill", "resource": "<skill-id>", "effect": "deny" }
     ```
 
-    切换为其他状态时移除该技能对应的精确 `deny` 规则。
-  - `hidden`：通过 `ctx.skill.transform` 动态把该技能的 `autoinvoke` 设为 `false`，不改 `SKILL.md`；覆盖状态保存在 `~/.config/opencode/skills-manager-state.json`。
+    同时 service 端 transform 会把该技能从技能注册表移除，所以 `@` 补全（读取 `/api/skill`）也不会再显示停用技能。切换为其他状态时移除该技能对应的精确 `deny` 规则。
+  - `hidden`：通过 `ctx.skill.transform` 动态把该技能的 `autoinvoke` 设为 `false`，不改 `SKILL.md`；覆盖状态保存在 `~/.config/opencode/skills-manager-state.json`。技能仍留在注册表和 `@` 补全中，可以手工调用。
   - `enabled`：移除 `deny` 规则，并把覆盖状态设为 `autoinvoke = true`。
 - 配置与状态写入采用临时文件 + rename 的原子方式，保留其它字段和原文件权限；`permissions` 清空时为保持整洁会移除该字段。
 - 状态判定按 `permissions` 的最后匹配规则计算，支持 `*`、`?` 通配符；未被 deny 时根据 `autoinvoke === false` 判断为仅隐藏。
-- 服务端插件会在实际技能源加载完成后重新排序自己的 transform，并通过 `skill.updated` 同步多个 location 实例的状态。
+- 服务端插件会在实际技能源加载完成后重新排序自己的 transform，并通过 `skill.updated` / `config.updated` 同步多个 location 实例的权限与隐藏状态；设置页自己维护完整技能目录，因此即使停用技能已从注册表移除，仍能在设置页看到并重新启用。
 - GUI 插件 (`gui/`) 只声明 `server-rpc` capability，通过 `Server.RpcAsync("skills-manager", ...)` 调用服务端 RPC。
 
 > 注意：本插件只读写全局 `~/.config/opencode/opencode.json`。如果 `opencode.jsonc`、项目级配置或 agent 配置里还有其它 `skill` 规则，OpenCode 会按顺序合并，最终效果可能受其影响。

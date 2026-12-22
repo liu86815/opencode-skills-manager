@@ -160,25 +160,47 @@ function setPermissionDeny(id, disabled) {
   }
 }
 
-async function buildState(ctx) {
+function permissionSnapshot() {
+  try {
+    const { config } = readConfig()
+    return JSON.stringify(permissionsOf(config))
+  } catch {
+    return "ERR"
+  }
+}
+
+async function buildState(ctx, catalog) {
   const listed = await ctx.skill.list()
   const rawSkills = Array.isArray(listed) ? listed : Array.isArray(listed?.data) ? listed.data : []
   const { config } = readConfig()
   const permissions = permissionsOf(config)
-  const skills = rawSkills
-    .map((skill) => {
-      const id = String(skill.id)
+  const entries =
+    catalog && catalog.size > 0
+      ? Array.from(catalog.values())
+      : rawSkills.map((skill) => {
+          const id = String(skill.id)
+          return {
+            id,
+            name: String(skill.name ?? id),
+            description: String(skill.description ?? ""),
+            path: String(skill.path ?? ""),
+            hidden: skill.autoinvoke === false,
+          }
+        })
+
+  const skills = entries
+    .map((entry) => {
       let mode = "enabled"
-      if (!isPermissionAllowed(id, permissions)) {
+      if (!isPermissionAllowed(entry.id, permissions)) {
         mode = "disabled"
-      } else if (skill.autoinvoke === false) {
+      } else if (entry.hidden) {
         mode = "hidden"
       }
       return {
-        id,
-        name: String(skill.name ?? id),
-        description: String(skill.description ?? ""),
-        path: String(skill.path ?? ""),
+        id: entry.id,
+        name: entry.name,
+        description: entry.description,
+        path: entry.path,
         mode,
       }
     })
@@ -204,10 +226,13 @@ export default Plugin.define({
   async setup(ctx) {
     let disposed = false
     let transform
+    let catalog = new Map()
     let lastRaw = ""
+    let lastPermSig = ""
     let lastSeenCount = -1
     let reconcileTimer = null
     let reconciling = false
+    let reconcileQueued = false
     const controller = new AbortController()
 
     const applyTransform = (editor) => {
@@ -217,25 +242,52 @@ export default Plugin.define({
       } catch {
         raw = ""
       }
+      let permissions = []
+      let permSig = "ERR"
+      try {
+        const { config } = readConfig()
+        permissions = permissionsOf(config)
+        permSig = JSON.stringify(permissions)
+      } catch {
+        permissions = []
+        permSig = "ERR"
+      }
       lastRaw = raw
+      lastPermSig = permSig
       const overrides = parseOverrides(raw)
       const skills = editor.list()
       lastSeenCount = skills.length
+      const nextCatalog = new Map()
       const snapshot = skills.map((skill) => ({
         id: String(skill.id),
+        skill,
         override: overrides[String(skill.id)],
       }))
       for (const entry of snapshot) {
+        let autoinvoke = entry.skill.autoinvoke
         if (entry.override === true) {
           editor.update(entry.id, (draft) => {
             draft.autoinvoke = true
           })
+          autoinvoke = true
         } else if (entry.override === false) {
           editor.update(entry.id, (draft) => {
             draft.autoinvoke = false
           })
+          autoinvoke = false
+        }
+        nextCatalog.set(entry.id, {
+          id: entry.id,
+          name: String(entry.skill.name ?? entry.id),
+          description: String(entry.skill.description ?? ""),
+          path: String(entry.skill.path ?? ""),
+          hidden: autoinvoke === false,
+        })
+        if (!isPermissionAllowed(entry.id, permissions)) {
+          editor.remove(entry.id)
         }
       }
+      catalog = nextCatalog
     }
 
     transform = await ctx.skill.transform(applyTransform)
@@ -254,7 +306,11 @@ export default Plugin.define({
     }
 
     async function reconcile() {
-      if (disposed || reconciling) return
+      if (disposed) return
+      if (reconciling) {
+        reconcileQueued = true
+        return
+      }
       reconciling = true
       try {
         let raw = ""
@@ -263,14 +319,20 @@ export default Plugin.define({
         } catch {
           raw = ""
         }
+        const permSig = permissionSnapshot()
         const reordered = await ensureTransformLast()
-        if (reordered || raw !== lastRaw) {
+        if (reordered || raw !== lastRaw || permSig !== lastPermSig) {
           await ctx.skill.reload()
+          await ctx.skill.list()
         }
       } catch (error) {
         console.error("[skills-manager] reconcile failed:", messageOf(error))
       } finally {
         reconciling = false
+        if (reconcileQueued) {
+          reconcileQueued = false
+          scheduleReconcile()
+        }
       }
     }
 
@@ -285,7 +347,8 @@ export default Plugin.define({
     const registration = await ctx.rpc.register(SkillsManagerRpc, {
       list: async (_input, context) => {
         try {
-          return await buildState(ctx)
+          await ensureTransformLast()
+          return await buildState(ctx, catalog)
         } catch (error) {
           const message = messageOf(error)
           console.error("[skills-manager] list failed:", message)
@@ -301,9 +364,10 @@ export default Plugin.define({
           })
         }
         try {
+          await ensureTransformLast()
           const listed = await ctx.skill.list()
           const rawSkills = Array.isArray(listed) ? listed : Array.isArray(listed?.data) ? listed.data : []
-          if (!rawSkills.some((skill) => String(skill.id) === id)) {
+          if (!catalog.has(id) && !rawSkills.some((skill) => String(skill.id) === id)) {
             return context.error("not_found", `未找到技能 ${id}`, { id })
           }
           await enqueue(async () => {
@@ -319,8 +383,9 @@ export default Plugin.define({
             writeOverrides(nextOverrides)
             await ensureTransformLast()
             await ctx.skill.reload()
+            await ctx.skill.list()
           })
-          return await buildState(ctx)
+          return await buildState(ctx, catalog)
         } catch (error) {
           const message = messageOf(error)
           console.error("[skills-manager] setMode failed:", message)
@@ -331,7 +396,10 @@ export default Plugin.define({
 
     void (async () => {
       try {
-        for await (const _event of ctx.event.subscribe({ types: ["skill.updated"], signal: controller.signal })) {
+        for await (const _event of ctx.event.subscribe({
+          types: ["skill.updated", "config.updated"],
+          signal: controller.signal,
+        })) {
           scheduleReconcile()
         }
       } catch (error) {
