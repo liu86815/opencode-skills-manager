@@ -194,19 +194,6 @@ module.exports = plugin.defineWindow((ctx) => {
     const children = []
 
     children.push(
-      ui.row({ w: "full", align: "center", gap: 8, shrink: false }, [
-        ui.icon("post-skill", { size: 16, color: "icon-weak" }),
-        ui.col({ grow: 1, minW: 0, gap: 1 }, [
-          ui.text("技能管理", { size: 14, weight: "semibold", color: "text-strong" }),
-          ui.text(`${enabledCount} 个启用 · ${Math.max(skills.length - enabledCount, 0)} 个停用`, {
-            size: 11,
-            color: "text-faint",
-          }),
-        ]),
-      ]),
-    )
-
-    children.push(
       ui.row({ w: "full", align: "center", gap: 6, shrink: false }, [
         ui.field({
           key: "skill-search",
@@ -232,19 +219,25 @@ module.exports = plugin.defineWindow((ctx) => {
     )
 
     children.push(
-      ui.segmented({
-        key: "skill-filter",
-        value: filter,
-        items: [
-          { id: "all", label: "全部" },
-          { id: "enabled", label: "已启用" },
-          { id: "disabled", label: "已停用" },
-        ],
-        onChange: view.Handler((event) => {
-          filter = event.value || "all"
-          changed.Fire()
+      ui.row({ w: "full", align: "center", justify: "between", gap: 8, wrap: true, shrink: false }, [
+        ui.segmented({
+          key: "skill-filter",
+          value: filter,
+          items: [
+            { id: "all", label: "全部" },
+            { id: "enabled", label: "已启用" },
+            { id: "disabled", label: "已停用" },
+          ],
+          onChange: view.Handler((event) => {
+            filter = event.value || "all"
+            changed.Fire()
+          }),
         }),
-      }),
+        ui.text(`${enabledCount} 个启用 · ${Math.max(skills.length - enabledCount, 0)} 个停用`, {
+          size: 11,
+          color: "text-faint",
+        }),
+      ]),
     )
 
     if (error) {
@@ -272,7 +265,7 @@ module.exports = plugin.defineWindow((ctx) => {
     if (!loaded && loading) {
       children.push(
         ui.row(
-          { w: "full", grow: 1, align: "center", justify: "center", gap: 8 },
+          { w: "full", align: "center", justify: "center", gap: 8, py: 20 },
           [ui.loader({ size: 14 }), ui.text("正在读取技能…", { size: 12, color: "text-weak" })],
         ),
       )
@@ -283,7 +276,7 @@ module.exports = plugin.defineWindow((ctx) => {
           : "没有匹配的技能，试试调整搜索内容或筛选条件。"
       children.push(
         ui.row(
-          { w: "full", grow: 1, align: "center", justify: "center", px: 16 },
+          { w: "full", align: "center", justify: "center", px: 16, py: 24 },
           [ui.text(message, { size: 12, color: "text-weak", wrap: true, textAlign: "center" })],
         ),
       )
@@ -292,11 +285,7 @@ module.exports = plugin.defineWindow((ctx) => {
         ui.col(
           {
             w: "full",
-            grow: 1,
-            minH: 0,
             gap: 8,
-            scrollY: true,
-            pb: 6,
           },
           items.map((skill) => skillRow(view, skill)),
         ),
@@ -304,7 +293,7 @@ module.exports = plugin.defineWindow((ctx) => {
     }
 
     children.push(
-      ui.col({ w: "full", gap: 3, shrink: false }, [
+      ui.col({ w: "full", gap: 3, shrink: false, pt: 2 }, [
         ui.text("停用的技能会对模型隐藏，也无法被加载。开关写入 opencode.json 的 permissions 规则，保存后立即生效。", {
           size: 10,
           color: "text-faint",
@@ -319,34 +308,23 @@ module.exports = plugin.defineWindow((ctx) => {
     return ui.col(
       {
         w: "full",
-        h: "full",
-        grow: 1,
-        minH: 0,
-        pad: 12,
         gap: 10,
-        fill: "bg-base",
+        pb: 16,
       },
       children,
     )
   }
 
-  ctx.AddPanel({
-    id: "skills",
+  ctx.AddSettingsPage({
+    id: "skills-manager",
     title: "技能管理",
-    description: "查看技能作用并启用或停用",
+    description: "查看每个技能的作用，并按需启用或停用",
     icon: "post-skill",
-    order: 20,
-    width: 420,
-    mobile: { title: "技能管理", order: 20, kind: "drawer", icon: "post-skill" },
-    onFocus: () => {
-      scheduleRefresh()
-    },
-    render: (view, props) => {
+    render: (view) => {
       const version = [
-        "skills-panel",
+        "skills-settings",
         changed.Version(),
         search.Version(),
-        props.active ? "1" : "0",
         loading ? "1" : "0",
         error,
         filter,
@@ -354,28 +332,19 @@ module.exports = plugin.defineWindow((ctx) => {
         skills.length,
         enabledCount,
       ].join(":")
-      return view.Memo("skills-panel", version, () => renderBody(view))
+      return view.Memo("skills-settings", version, () => renderBody(view))
     },
   })
 
   ctx.AddCommand({
     id: "open",
-    title: "技能管理：打开面板",
-    description: "查看每个技能的作用并启用或停用",
-    keywords: "skill skills 技能 开关 启用 停用 管理",
-    group: "view",
+    title: "打开技能管理",
+    description: "在设置中查看每个技能的作用并启用或停用",
+    keywords: "skill skills 技能 开关 启用 停用 管理 设置",
+    group: "Settings",
     slash: { name: "skills-manage" },
     run: () => {
-      Layout.OpenPanel("skills")
-    },
-  })
-
-  ctx.AddTitlebarItem({
-    id: "open-skills",
-    alwaysInTitlebar: true,
-    show: () => ({ label: "技能", title: "技能管理", icon: "post-skill" }),
-    run: () => {
-      Layout.TogglePanel("skills")
+      Layout.OpenSettings("skills-manager")
     },
   })
 

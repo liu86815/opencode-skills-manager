@@ -2,7 +2,7 @@
   "name": "opencode-skills-manager",
   "version": "0.1.0",
   "type": "module",
-  "description": "OpenCode V2 Desktop plugin to view every skill's purpose and switch skills on or off.",
+  "description": "OpenCode V2 Desktop plugin that adds a Settings page to view every skill's purpose and switch skills on or off.",
   "license": "MIT",
   "keywords": [
     "opencode",
