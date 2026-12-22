@@ -1,5 +1,10 @@
 import { Rpc } from "@opencode/plugin/rpc"
 
+const modeSchema = {
+  type: "string",
+  enum: ["enabled", "hidden", "disabled"],
+}
+
 const skillSchema = {
   type: "object",
   properties: {
@@ -7,9 +12,9 @@ const skillSchema = {
     name: { type: "string" },
     description: { type: "string" },
     path: { type: "string" },
-    enabled: { type: "boolean" },
+    mode: modeSchema,
   },
-  required: ["id", "name", "description", "path", "enabled"],
+  required: ["id", "name", "description", "path", "mode"],
   additionalProperties: false,
 }
 
@@ -19,13 +24,15 @@ const stateSchema = {
     skills: { type: "array", items: skillSchema },
     configPath: { type: "string" },
     enabledCount: { type: "number" },
+    hiddenCount: { type: "number" },
+    disabledCount: { type: "number" },
     total: { type: "number" },
   },
-  required: ["skills", "configPath", "enabledCount", "total"],
+  required: ["skills", "configPath", "enabledCount", "hiddenCount", "disabledCount", "total"],
   additionalProperties: false,
 }
 
-const configErrorSchema = {
+const operationErrorSchema = {
   type: "object",
   properties: { message: { type: "string" } },
   required: ["message"],
@@ -43,22 +50,22 @@ export const SkillsManagerRpc = Rpc.define({
       },
       output: stateSchema,
       errors: {
-        config_error: configErrorSchema,
+        operation_error: operationErrorSchema,
       },
     },
-    toggle: {
+    setMode: {
       input: {
         type: "object",
         properties: {
           id: { type: "string", minLength: 1 },
-          enabled: { type: "boolean" },
+          mode: modeSchema,
         },
-        required: ["id", "enabled"],
+        required: ["id", "mode"],
         additionalProperties: false,
       },
       output: stateSchema,
       errors: {
-        config_error: configErrorSchema,
+        operation_error: operationErrorSchema,
         not_found: {
           type: "object",
           properties: { id: { type: "string" } },

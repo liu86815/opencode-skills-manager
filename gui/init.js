@@ -10,6 +10,8 @@ module.exports = plugin.defineWindow((ctx) => {
   let skills = []
   let configPath = ""
   let enabledCount = 0
+  let hiddenCount = 0
+  let disabledCount = 0
   let loading = false
   let loaded = false
   let error = ""
@@ -37,7 +39,9 @@ module.exports = plugin.defineWindow((ctx) => {
     }
     skills = json.skills
     configPath = typeof json.configPath === "string" ? json.configPath : ""
-    enabledCount = typeof json.enabledCount === "number" ? json.enabledCount : skills.filter((s) => s.enabled).length
+    enabledCount = typeof json.enabledCount === "number" ? json.enabledCount : skills.filter((s) => s.mode === "enabled").length
+    hiddenCount = typeof json.hiddenCount === "number" ? json.hiddenCount : skills.filter((s) => s.mode === "hidden").length
+    disabledCount = typeof json.disabledCount === "number" ? json.disabledCount : skills.filter((s) => s.mode === "disabled").length
     error = ""
     loaded = true
   }
@@ -95,7 +99,7 @@ module.exports = plugin.defineWindow((ctx) => {
     }, 200)
   }
 
-  async function setEnabled(skill, enabled) {
+  async function setMode(skill, mode) {
     if (!Server.IsLive()) {
       error = "OpenCode 服务器尚未连接"
       changed.Fire()
@@ -105,7 +109,7 @@ module.exports = plugin.defineWindow((ctx) => {
     busy.add(skill.id)
     changed.Fire()
     try {
-      const res = await Server.RpcAsync("skills-manager", "toggle", { id: skill.id, enabled })
+      const res = await Server.RpcAsync("skills-manager", "setMode", { id: skill.id, mode })
       if (res && res.ok) {
         applyState(res.json)
       } else {
@@ -122,8 +126,7 @@ module.exports = plugin.defineWindow((ctx) => {
   function visibleSkills() {
     const query = search.Text().trim().toLowerCase()
     return skills.filter((skill) => {
-      if (filter === "enabled" && !skill.enabled) return false
-      if (filter === "disabled" && skill.enabled) return false
+      if (filter !== "all" && skill.mode !== filter) return false
       if (!query) return true
       const haystack = `${skill.id}\n${skill.name}\n${skill.description}\n${skill.path}`.toLowerCase()
       return haystack.includes(query)
@@ -132,6 +135,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function skillRow(view, skill) {
     const title = skill.name || skill.id
+    const dimmed = skill.mode === "disabled" ? 0.55 : skill.mode === "hidden" ? 0.75 : 1
     const content = [
       ui.row({ w: "full", align: "center", gap: 6 }, [
         ui.text(title, {
@@ -160,7 +164,7 @@ module.exports = plugin.defineWindow((ctx) => {
         gap: 10,
         px: 12,
         py: 10,
-        fill: skill.enabled ? "surface-1" : "bg-weak",
+        fill: skill.mode === "disabled" ? "bg-weak" : "surface-1",
         border: "border-weak",
         borderWidth: 1,
         radius: 10,
@@ -173,17 +177,25 @@ module.exports = plugin.defineWindow((ctx) => {
             shrink: true,
             minW: 0,
             gap: 4,
-            opacity: skill.enabled ? 1 : 0.55,
+            opacity: dimmed,
           },
           content,
         ),
-        ui.switch({
-          key: `switch-${skill.id}`,
-          checked: skill.enabled === true,
-          disabled: busy.has(skill.id) || loading,
-          label: `${skill.enabled ? "停用" : "启用"} ${title}`,
+        ui.segmented({
+          key: `mode-${skill.id}`,
+          value: skill.mode,
+          label: `${title} 状态`,
+          shrink: false,
+          opacity: busy.has(skill.id) || loading ? 0.6 : 1,
+          items: [
+            { id: "enabled", label: "启用" },
+            { id: "hidden", label: "仅隐藏" },
+            { id: "disabled", label: "停用" },
+          ],
           onChange: view.Handler(async (event) => {
-            await setEnabled(skill, event.checked === true)
+            const next = event.value
+            if (!next || next === skill.mode) return
+            await setMode(skill, next)
           }),
         }),
       ],
@@ -225,15 +237,16 @@ module.exports = plugin.defineWindow((ctx) => {
           value: filter,
           items: [
             { id: "all", label: "全部" },
-            { id: "enabled", label: "已启用" },
-            { id: "disabled", label: "已停用" },
+            { id: "enabled", label: "启用" },
+            { id: "hidden", label: "仅隐藏" },
+            { id: "disabled", label: "停用" },
           ],
           onChange: view.Handler((event) => {
             filter = event.value || "all"
             changed.Fire()
           }),
         }),
-        ui.text(`${enabledCount} 个启用 · ${Math.max(skills.length - enabledCount, 0)} 个停用`, {
+        ui.text(`${enabledCount} 启用 · ${hiddenCount} 仅隐藏 · ${disabledCount} 停用`, {
           size: 11,
           color: "text-faint",
         }),
@@ -294,7 +307,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
     children.push(
       ui.col({ w: "full", gap: 3, shrink: false, pt: 2 }, [
-        ui.text("停用的技能会对模型隐藏，也无法被加载。开关写入 opencode.json 的 permissions 规则，保存后立即生效。", {
+        ui.text("启用：模型可发现并调用。仅隐藏：不进入模型可用列表（autoinvoke=false），但仍可按 ID 显式加载。停用：隐藏并拒绝加载，写入 opencode.json 的 permissions 规则。", {
           size: 10,
           color: "text-faint",
           wrap: true,
@@ -331,6 +344,8 @@ module.exports = plugin.defineWindow((ctx) => {
         busy.size,
         skills.length,
         enabledCount,
+        hiddenCount,
+        disabledCount,
       ].join(":")
       return view.Memo("skills-settings", version, () => renderBody(view))
     },

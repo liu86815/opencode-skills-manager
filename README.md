@@ -1,17 +1,21 @@
 # opencode-skills-manager
 
-一个 OpenCode V2 本地插件：在 OpenCode Desktop (Rune) 中查看每个技能的作用，并用开关启用或停用技能。
+一个 OpenCode V2 本地插件：在 OpenCode Desktop (Rune) 的设置页中查看每个技能的作用，并逐项选择 **启用 / 仅隐藏 / 停用**。
 
 > 仅支持 OpenCode V2 插件 API 与 OpenCode Desktop 2.6.6+（GUI contract 1.22）。不使用 V1 插件 API，也不依赖 Electron。
 
 ## 功能
 
 - 列出 OpenCode 发现的全部技能：名称、ID 与完整 `description`
-- 搜索技能名称 / 作用，按「全部 / 已启用 / 已停用」筛选
-- 右侧开关即时启用或停用技能
-- 停用后该技能从模型可用列表移除且无法被加载；启用后恢复
+- 搜索技能名称 / 作用，按「全部 / 启用 / 仅隐藏 / 停用」筛选
+- 每个技能右侧提供三态选择：
+  - **启用**：模型可发现并调用
+  - **仅隐藏**：设置 `autoinvoke = false`，不进入模型可用列表，但仍可按 ID 显式加载
+  - **停用**：写入 `permissions` 的 `skill` deny 规则，隐藏并拒绝加载
 - 不修改任何 `SKILL.md`
-- 开关保存到全局 `opencode.json` 的 `permissions` 规则，重启后保持
+- 状态持久化保存，重启后保持
+
+> 「仅隐藏」对应 OpenCode 的 `autoinvoke: false` 语义（也等价于 frontmatter 的 `disable-model-invocation: true`），区别是不会改动技能文件。
 
 ## 安装
 
@@ -46,16 +50,21 @@
 ## 工作原理
 
 - 服务端插件 (`src/index.js`) 通过 `ctx.skill.list()` 读取宿主发现的技能，注册 RPC `skills-manager`：
-  - `list`：返回技能列表、描述、路径以及当前启停状态
-  - `toggle`：停用时向 `~/.config/opencode/opencode.json` 的 `permissions` 追加精确规则：
+  - `list`：返回技能列表、描述、路径以及当前三态状态
+  - `setMode`：切换单个技能为 `enabled` / `hidden` / `disabled`
+- 三种状态的实现：
+  - `disabled`：向 `~/.config/opencode/opencode.json` 的 `permissions` 追加精确规则：
 
     ```json
     { "action": "skill", "resource": "<skill-id>", "effect": "deny" }
     ```
 
-    启用时移除该技能对应的精确 `deny` 规则。
-- 配置写入采用临时文件 + rename 的原子方式，保留其它字段和原文件权限；`permissions` 清空时为保持整洁会移除该字段。
-- 状态判定按 `permissions` 的最后匹配规则计算，支持 `*`、`?` 通配符。
+    切换为其他状态时移除该技能对应的精确 `deny` 规则。
+  - `hidden`：通过 `ctx.skill.transform` 动态把该技能的 `autoinvoke` 设为 `false`，不改 `SKILL.md`；覆盖状态保存在 `~/.config/opencode/skills-manager-state.json`。
+  - `enabled`：移除 `deny` 规则，并把覆盖状态设为 `autoinvoke = true`。
+- 配置与状态写入采用临时文件 + rename 的原子方式，保留其它字段和原文件权限；`permissions` 清空时为保持整洁会移除该字段。
+- 状态判定按 `permissions` 的最后匹配规则计算，支持 `*`、`?` 通配符；未被 deny 时根据 `autoinvoke === false` 判断为仅隐藏。
+- 服务端插件会在实际技能源加载完成后重新排序自己的 transform，并通过 `skill.updated` 同步多个 location 实例的状态。
 - GUI 插件 (`gui/`) 只声明 `server-rpc` capability，通过 `Server.RpcAsync("skills-manager", ...)` 调用服务端 RPC。
 
 > 注意：本插件只读写全局 `~/.config/opencode/opencode.json`。如果 `opencode.jsonc`、项目级配置或 agent 配置里还有其它 `skill` 规则，OpenCode 会按顺序合并，最终效果可能受其影响。
@@ -67,7 +76,7 @@
 ├── package.json
 ├── src
 │   ├── index.js        # 服务端插件：读写 opencode.json 的 permissions
-│   └── rpc.js          # RPC schema：list / toggle
+│   └── rpc.js          # RPC schema：list / setMode
 └── gui
     ├── plugin.toml     # Desktop GUI 插件清单（contract 1.22）
     └── init.js         # 设置页「技能管理」：搜索、筛选和开关
@@ -85,8 +94,9 @@
 
 ## 限制
 
-- `deny` 会隐藏技能并阻止加载，这与 frontmatter 里的 `autoinvoke: false`（只隐藏、仍可显式加载）不同。
-- 当前只管理全局 `~/.config/opencode/opencode.json` 的 `permissions`，不提供按项目或按 agent 的权限编辑。
+- 「仅隐藏」只从模型可用列表移除，技能仍然注册、可按 ID 显式加载；需要彻底阻止加载请使用「停用」。
+- 禁用状态只管理全局 `~/.config/opencode/opencode.json` 的 `permissions`，不提供按项目或按 agent 的权限编辑。
+- 「仅隐藏」依赖插件自身的 transform 与状态文件；移除插件后该覆盖不再生效（文件不会被修改）。
 - GUI API 仍是 OpenCode Desktop 的 experimental 接口，升级 Desktop 后可能需要跟随调整 contract 版本。
 
 ## License
