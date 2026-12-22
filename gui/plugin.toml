@@ -1,0 +1,7 @@
+id = "skills-manager"
+name = "技能管理"
+version = "0.1.0"
+contract = "1.22"
+entry = "init.js"
+description = "查看每个技能的作用并启用或停用"
+capabilities = ["server-rpc"]

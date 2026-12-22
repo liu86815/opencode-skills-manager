@@ -1,0 +1,35 @@
+{
+  "name": "opencode-skills-manager",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "OpenCode V2 Desktop plugin to view every skill's purpose and switch skills on or off.",
+  "license": "MIT",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "rune",
+    "skills"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/liu86815/opencode-skills-manager.git"
+  },
+  "homepage": "https://github.com/liu86815/opencode-skills-manager#readme",
+  "bugs": {
+    "url": "https://github.com/liu86815/opencode-skills-manager/issues"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./rpc": "./src/rpc.js",
+    "./gui-experimental": "./gui/plugin.toml"
+  },
+  "files": [
+    "src",
+    "gui",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@opencode/plugin": "^2.6.6"
+  }
+}
